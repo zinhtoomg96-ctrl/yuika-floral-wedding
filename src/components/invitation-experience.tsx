@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import { Celebration, LanguageSwitch } from "@/components/celebration";
 import { FairytaleCarousel } from "@/components/fairytale-carousel";
 import { HeroFilm, type HeroControls } from "@/components/hero-film";
-import { SkyEnvelope } from "@/components/sky-envelope";
+import { SkyEnvelope, type EnvelopeControls } from "@/components/sky-envelope";
 import type { Language } from "@/lib/copy";
 
 type Phase = "sealed" | "open";
@@ -20,6 +20,7 @@ export function InvitationExperience() {
   const mutedRef = useRef(false);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const heroRef = useRef<HeroControls>(null);
+  const envelopeRef = useRef<EnvelopeControls>(null);
 
   useEffect(() => {
     if ("scrollRestoration" in history) history.scrollRestoration = "manual";
@@ -82,12 +83,19 @@ export function InvitationExperience() {
     return audioRef.current;
   }
 
-  function startMusic() {
-    if (mutedRef.current) return;
+  function continueMusic(at: number) {
     const audio = audioElement();
-    audio.muted = false;
-    if (!audio.paused) return;
-    void audio.play();
+    const handoff = Math.min(Math.max(Number.isFinite(at) ? at : 5, 0), 5.05);
+    const seek = () => {
+      audio.currentTime = handoff;
+    };
+    seek();
+    if (audio.readyState < 1) audio.addEventListener("loadedmetadata", seek, { once: true });
+    audio.muted = mutedRef.current;
+    if (mutedRef.current) return;
+    void audio.play().then(() => {
+      if (Math.abs(audio.currentTime - handoff) > 0.45) audio.currentTime = handoff;
+    });
   }
 
   useEffect(() => {
@@ -100,24 +108,34 @@ export function InvitationExperience() {
     };
     const unlock = () => {
       if (retired || mutedRef.current) return;
-      const audio = audioElement();
-      if (!audio.paused) {
+      const envelope = envelopeRef.current;
+      if (envelope?.isAudible()) {
         retire();
         return;
       }
-      void audio.play().then(() => retire()).catch(() => {});
+      envelope?.setMuted(false);
+      const audio = audioElement();
+      if (phaseRef.current === "sealed") audio.currentTime = envelope?.playhead() ?? 0;
+      void audio
+        .play()
+        .then(() => {
+          if (phaseRef.current === "sealed" && envelope?.isAudible()) audio.pause();
+          retire();
+        })
+        .catch(() => {});
     };
 
     window.addEventListener("pointerdown", unlock);
     window.addEventListener("touchstart", unlock, { passive: true });
-    unlock();
     return retire;
   }, []);
 
   function openInvitation() {
     if (phaseRef.current !== "sealed") return;
     phaseRef.current = "open";
-    startMusic();
+    const at = envelopeRef.current?.playhead() ?? 5;
+    envelopeRef.current?.setMuted(true);
+    continueMusic(at);
     heroRef.current?.play();
     setPhase("open");
   }
@@ -126,10 +144,11 @@ export function InvitationExperience() {
     const next = !mutedRef.current;
     mutedRef.current = next;
     setMuted(next);
+    envelopeRef.current?.setMuted(next);
     const audio = audioRef.current;
     if (!audio) return;
     audio.muted = next;
-    if (!next) void audio.play();
+    if (!next && phaseRef.current === "open") void audio.play();
   }
 
   return (
@@ -142,7 +161,7 @@ export function InvitationExperience() {
         </div>
         <AnimatePresence>
           {phase === "sealed" ? (
-            <SkyEnvelope key={visit} visit={visit} onOpen={openInvitation} />
+            <SkyEnvelope ref={envelopeRef} key={visit} visit={visit} onOpen={openInvitation} />
           ) : null}
         </AnimatePresence>
         <div className="pointer-events-none fixed top-4 right-4 z-50 flex max-w-[calc(100vw-1.5rem)] items-center gap-2">

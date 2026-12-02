@@ -15,7 +15,11 @@ type HeroFilmProps = {
   language: Language;
 };
 
-const FRAME = "absolute inset-0 h-full w-full object-cover object-[center_20%]";
+const STAGE = "relative flex h-screen w-screen items-center justify-center overflow-hidden bg-black";
+const AMBIENT =
+  "pointer-events-none absolute inset-0 h-full w-full scale-110 object-cover opacity-60 blur-2xl brightness-90";
+const FOREGROUND =
+  "relative z-10 h-screen w-screen sm:mx-auto sm:aspect-[9/16] sm:h-full sm:w-auto sm:max-w-full sm:shadow-[0_0_60px_rgba(0,0,0,0.45)]";
 
 function useCountdown(target: string) {
   const [parts, setParts] = useState<[number, number, number, number] | null>(null);
@@ -50,6 +54,7 @@ function arm(video: HTMLVideoElement) {
 export const HeroFilm = forwardRef<HeroControls, HeroFilmProps>(function HeroFilm({ revealed, language }, ref) {
   const parts = useCountdown(WEDDING_AT);
   const videoRef = useRef<HTMLVideoElement>(null);
+  const ambientRef = useRef<HTMLVideoElement>(null);
   const text = copy[language];
   const overlayFace =
     language === "my" ? "font-padauk tracking-normal" : language === "ja" ? "font-mincho tracking-normal" : "font-cinzel";
@@ -57,30 +62,52 @@ export const HeroFilm = forwardRef<HeroControls, HeroFilmProps>(function HeroFil
   useImperativeHandle(ref, () => ({
     play() {
       const video = videoRef.current;
+      const ambient = ambientRef.current;
       if (!video) return;
       arm(video);
+      if (ambient) arm(ambient);
       video.currentTime = 0;
+      if (ambient) ambient.currentTime = 0;
       void video.play();
+      void ambient?.play();
     },
     reset() {
-      const video = videoRef.current;
-      if (!video) return;
-      video.pause();
-      video.currentTime = 0;
+      for (const video of [videoRef.current, ambientRef.current]) {
+        if (!video) continue;
+        video.pause();
+        video.currentTime = 0;
+      }
     },
   }));
 
   return (
-    <section className="relative h-screen w-full overflow-hidden bg-[#FAF6F0]" aria-label="Aung and May">
-      <div className="relative mx-auto h-screen w-full max-w-3xl">
+    <section className={STAGE} aria-label="Aung and May">
       <video
-        ref={videoRef}
-        className={FRAME}
+        ref={ambientRef}
+        className={AMBIENT}
         src="/hero-video.mp4"
         muted
         playsInline
         preload="auto"
         loop
+        aria-hidden
+      />
+      <div className={FOREGROUND}>
+      <video
+        ref={videoRef}
+        className="absolute inset-0 h-full w-full object-cover"
+        src="/hero-video.mp4"
+        muted
+        playsInline
+        preload="auto"
+        loop
+        onTimeUpdate={(event) => {
+          const ambient = ambientRef.current;
+          if (!ambient) return;
+          if (Math.abs(ambient.currentTime - event.currentTarget.currentTime) > 0.3) {
+            ambient.currentTime = event.currentTarget.currentTime;
+          }
+        }}
         aria-label="Aung and May through the wedding scenes"
       />
       <div className="pointer-events-none absolute inset-x-0 bottom-0 z-30 h-1/2 w-full bg-gradient-to-t from-black/55 to-transparent" />
